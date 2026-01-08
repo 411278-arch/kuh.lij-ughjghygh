@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Undertale Sans: Turn Based Battle</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=VT323&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+        body {
+            background-color: black;
+            color: white;
+            font-family: 'VT323', monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        #game-container {
+            position: relative;
+            width: 640px;
+            max-width: 100%;
+            height: 480px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        canvas {
+            background-color: black;
+            image-rendering: pixelated;
+            border: 2px solid #333;
+            box-shadow: 0 0 20px rgba(0,0,0,0.8);
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 395px;
+            left: 0;
+            width: 100%;
+            text-align: center;
+            font-size: 24px;
+            color: white;
+            text-shadow: 2px 2px 0 #000;
+            pointer-events: none;
+            line-height: 1;
+        }
+
+        .hp-bar-bg {
+            display: inline-block;
+            width: 150px;
+            height: 20px;
+            background-color: #500050;
+            vertical-align: middle;
+            margin: 0 10px;
+            border: 2px solid white;
+            position: relative;
+        }
+        
+        .hp-bar-yellow {
+            position: absolute;
+            top: 0;
+            left: 0;
+            height: 100%;
+            background-color: #ffff00; 
+            width: 100%; 
+            z-index: 2;
+        }
+
+        .hp-bar-kr {
+            position: absolute;
+            top: 0;
+            left: 0;
+            height: 100%;
+            background-color: #ff00ff; 
+            width: 0%; 
+            z-index: 1;
+        }
+
+        #mobile-controls {
+            display: none;
+            width: 100%;
+            height: 140px;
+            position: absolute;
+            bottom: 0;
+            justify-content: space-around;
+            align-items: center;
+            padding: 10px;
+            box-sizing: border-box;
+            pointer-events: none;
+            z-index: 20;
+        }
+
+        .d-pad {
+            position: relative;
+            width: 120px;
+            height: 120px;
+            pointer-events: auto;
+        }
+
+        .d-btn {
+            position: absolute;
+            width: 40px;
+            height: 40px;
+            background: rgba(255, 255, 255, 0.15);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            user-select: none;
+            color: white;
+        }
+        .d-btn:active { background: rgba(255, 255, 255, 0.4); }
+
+        .d-up { top: 0; left: 40px; }
+        .d-down { bottom: 0; left: 40px; }
+        .d-left { top: 40px; left: 0; }
+        .d-right { top: 40px; right: 0; }
+
+        .action-btn {
+            width: 80px;
+            height: 80px;
+            background: rgba(255, 50, 50, 0.2);
+            border: 2px solid rgba(255, 100, 100, 0.8);
+            border-radius: 50%;
+            pointer-events: auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            color: white;
+            text-shadow: 1px 1px 0 #000;
+        }
+        .action-btn:active { background: rgba(255, 50, 50, 0.5); }
+        .cancel-btn {
+            width: 60px; height: 60px; font-size: 20px;
+            background: rgba(100, 100, 100, 0.5);
+            border-color: #aaa;
+            position: absolute; bottom: 10px; right: 10px;
+        }
+
+        @media (max-width: 768px) {
+            #mobile-controls { display: flex; }
+            #game-container { transform: scale(0.95); }
+        }
+        
+        .kr-text {
+            color: #ff00ff;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <canvas id="gameCanvas" width="640" height="480"></canvas>
+        
+        <div id="ui-layer">
+            <span class="kr-text">KR</span>
+            <span style="margin-left: 15px;">LV 19</span>
+            <div class="hp-bar-bg">
+                <div class="hp-bar-yellow" id="hpYellow"></div>
+                <div class="hp-bar-kr" id="hpKr"></div>
+            </div>
+            <span id="hpText">92 / 92</span>
+        </div>
+
+        <div id="mobile-controls">
+            <div class="d-pad">
+                <div class="d-btn d-up" id="btnUp">↑</div>
+                <div class="d-btn d-left" id="btnLeft">←</div>
+                <div class="d-btn d-right" id="btnRight">→</div>
+                <div class="d-btn d-down" id="btnDown">↓</div>
+            </div>
+            <div class="action-btn" id="btnAction">Z</div>
+            <div class="action-btn cancel-btn" id="btnCancel" style="right: -20px; width: 60px; height: 60px;">X</div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const hpYellow = document.getElementById('hpYellow');
+        const hpKr = document.getElementById('hpKr');
+        const hpText = document.getElementById('hpText');
+
+        // --- 物理常數 ---
+        const FRICTION = 0.85;
+        const GRAVITY_VAL = 0.5;
+        const JUMP_FORCE = 9.5;
+        const JUMP_DAMPING = 0.45;
+        const MOVE_ACCEL = 1.5;
+        const RED_SOUL_SPEED = 4;
+
+        // 戰鬥框
+        const BOX = { x: 200, y: 225, w: 240, h: 160 }; 
+        const B_LEFT = BOX.x;
+        const B_RIGHT = BOX.x + BOX.w;
+        const B_TOP = BOX.y;
+        const B_BOTTOM = BOX.y + BOX.h; 
+        
+        // 戰鬥按鈕位置
+        const BUTTONS_Y = 432; 
+        const BTN_W = 110;
+        const BTN_H = 42;
+        const BTN_SPACING = 15;
+        const BTN_START_X = 85; 
+
+        // --- 遊戲狀態 ---
+        // STATE: 'MENU', 'PLAYING' (Sans Turn), 'PLAYER_TURN' (Selection), 'PLAYER_ITEM_SELECT' (Submenu), 'PLAYER_ACT' (Animation/Text), 'GAMEOVER', 'WIN'
+        let gameState = "MENU"; 
+        let frame = 0;
+        let gravityDir = 'none'; 
+        
+        // 回合與物品控制
+        let turnTimer = 0;
+        const TURN_DURATION = 600; 
+        let menuSelection = 0; // 0:FIGHT, 1:ACT, 2:ITEM, 3:MERCY
+        let itemSelection = 0; // 物品欄游標位置
+        let actionTimer = 0; 
+        let actionType = ''; // 'FIGHT', 'TEXT'
+        let sansHp = 1000;
+        let damageText = null;
+        let actionMessage = ""; // 用於存儲要顯示的文本
+
+        // 物品欄初始化 (5個 Pie)
+        let inventory = ["Butterscotch Pie", "Butterscotch Pie", "Butterscotch Pie", "Butterscotch Pie", "Butterscotch Pie"];
+
+        // --- 玩家 ---
+        const player = {
+            x: 320,
+            y: 320,
+            size: 16, 
+            visualSize: 14, 
+            vx: 0,
+            vy: 0,
+            hp: 92,   
+            kr: 0,    
+            maxHp: 92,
+            isGrounded: false,
+            color: '#ff0000',
+            mode: 'RED',      
+            angle: 0, 
+            targetAngle: 0,
+        };
+
+        // --- 圖片資源 ---
+        const sansHeadImg = new Image();
+        sansHeadImg.src = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAMAAAD04JH5AAAAD1BMVEUAAAAAAACE//L//0D///8UF4m3AAAAAXRSTlMAQObYZgAAAbhJREFUeF7tmoFqwzAQQ6dk///Nw5jltXjszCGWruhBMTi6WCRcioU/HhCIWYui5n4Dkj4fkGRU1FAJkktRQ+kTciga64Mcisb6IIeisT7IoXhtAxJKAMmh+AcGNBAVEhd2FYBi04C+oXYgDJQKWBS1AS0GqJa2FLAqagOXjmImuSQMjLEwQMXfGFDHwGQKeV88P11drgsWn0zFnB4s99j8EP1k4IfPDAqmdu5RO8D80/1lU9QGJJqaB7qtwOGqKNBVSTE3syh+B7dwTcmkqLvguZwOcinqV0CvSRiSRVE7oLmugVqDYq8LKKYLLIoCekhXMbU+Re1g/dP1KO7fmLz+1iy74xhIPpB8IPlA8oHXN9BPEBwG2gnCcRx7+QCIAQPdBOEYSLrLwFh9/GoDLIh7DJmeQD8f6CqmA0M+UCjeJh9Y9/YUGxKE5APJB5IPJB5IPpB8IAaSDyQfSD5gNJB8QAylwn9+AIlqxRzb5wfO85TUzwdw0zs/cA6k1u7YcIBhrD9+GChOGBQKwxOwGqjzgemglw/ccH6gULzZ+YHkA8kHkg8kH0g+kHzAbyCEEEIIIYQQQgjhC2zPVlmGVuf0AAAAAElFTkSuQmCC";
+
+        let sansFaceState = 'NORMAL'; 
+        let faceTimer = 0; 
+
+        // --- 粒子系統 ---
+        const particles = [];
+        class Particle {
+            constructor(x, y, angle) {
+                this.x = x;
+                this.y = y;
+                this.life = 1.0;
+                this.speed = Math.random() * 2 + 1;
+                this.size = Math.random() * 3 + 1;
+                this.vx = Math.cos(angle + Math.PI/2) * this.speed * 0.5; 
+                this.vy = Math.sin(angle + Math.PI/2) * this.speed * 0.5;
+            }
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.life -= 0.05;
+            }
+            draw(ctx) {
+                ctx.fillStyle = `rgba(255, 0, 0, ${this.life * 0.8})`;
+                ctx.fillRect(this.x, this.y, this.size, this.size);
+            }
+        }
+
+        // --- 物件 ---
+        let bones = [];
+        let blasters = [];
+        let sansHandPos = 'pocket'; 
+
+        // --- 輸入系統 ---
+        const keys = { ArrowLeft: false, ArrowRight: false, ArrowUp: false, ArrowDown: false, KeyZ: false, KeyX: false };
+        let zPressed = false; 
+        let xPressed = false;
+
+        const handleKey = (code, pressed) => {
+            if (code === 'ArrowUp' || code === 'KeyW') keys.ArrowUp = pressed;
+            if (code === 'ArrowDown' || code === 'KeyS') keys.ArrowDown = pressed;
+            if (code === 'ArrowLeft' || code === 'KeyA') keys.ArrowLeft = pressed;
+            if (code === 'ArrowRight' || code === 'KeyD') keys.ArrowRight = pressed;
+            if (code === 'KeyZ' || code === 'Space' || code === 'Enter') {
+                if (pressed && !keys.KeyZ) zPressed = true; 
+                keys.KeyZ = pressed;
+            }
+            if (code === 'KeyX' || code === 'Backspace' || code === 'Escape') {
+                if (pressed && !keys.KeyX) xPressed = true;
+                keys.KeyX = pressed;
+            }
+
+            if (zPressed) {
+                if (gameState === "MENU" || gameState === "GAMEOVER" || gameState === "WIN") startGame();
+                else if (gameState === "PLAYER_TURN") handleMenuSelect();
+                else if (gameState === "PLAYER_ITEM_SELECT") handleItemConfirm();
+            }
+
+            if (xPressed) {
+                // 返回鍵功能
+                if (gameState === "PLAYER_ITEM_SELECT") {
+                    gameState = "PLAYER_TURN";
+                    zPressed = false; // 防止同時觸發
+                }
+            }
+        };
+
+        window.addEventListener('keydown', (e) => handleKey(e.code, true));
+        window.addEventListener('keyup', (e) => handleKey(e.code, false));
+
+        const bindTouch = (id, code) => {
+            const el = document.getElementById(id);
+            if(el) {
+                el.addEventListener('touchstart', (e) => { e.preventDefault(); handleKey(code, true); });
+                el.addEventListener('touchend', (e) => { e.preventDefault(); handleKey(code, false); });
+            }
+        };
+        bindTouch('btnUp', 'ArrowUp');
+        bindTouch('btnDown', 'ArrowDown');
+        bindTouch('btnLeft', 'ArrowLeft');
+        bindTouch('btnRight', 'ArrowRight');
+        bindTouch('btnAction', 'KeyZ');
+        bindTouch('btnCancel', 'KeyX');
+
+        // --- 輔助函式 ---
+        function lerpAngle(a, b, t) {
+            const diff = b - a;
+            const adjustedDiff = ((diff + Math.PI) % (2 * Math.PI)) - Math.PI;
+            return a + adjustedDiff * t;
+        }
+
+        function drawVisualHeart(ctx, size, color) {
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.moveTo(0, -size * 0.3); 
+            ctx.bezierCurveTo(-size * 0.7, -size * 0.9, -size * 1.3, 0, 0, size);
+            ctx.bezierCurveTo(size * 1.3, 0, size * 0.7, -size * 0.9, 0, -size * 0.3);
+            ctx.fill();
+        }
+
+        // --- 核心邏輯 ---
+
+        function startGame() {
+            player.hp = player.maxHp;
+            player.kr = 0; 
+            sansHp = 1000;
+            // 重置物品
+            inventory = ["Butterscotch Pie", "Butterscotch Pie", "Butterscotch Pie", "Butterscotch Pie", "Butterscotch Pie"];
+            gameState = "PLAYING";
+            frame = 0;
+            turnTimer = TURN_DURATION;
+            particles.length = 0;
+            startSansTurn();
+            updateHP();
+        }
+
+        function startSansTurn() {
+            gameState = "PLAYING";
+            turnTimer = TURN_DURATION;
+            bones = [];
+            blasters = [];
+            damageText = null;
+            
+            player.x = BOX.x + BOX.w/2 - player.size/2;
+            player.y = BOX.y + BOX.h - player.size - 2;
+            player.vx = 0; player.vy = 0;
+            
+            changeGravity(); 
+        }
+
+        function startPlayerTurn() {
+            gameState = "PLAYER_TURN";
+            bones = [];
+            blasters = [];
+            gravityDir = 'none';
+            player.mode = 'RED';
+            player.vx = 0; player.vy = 0;
+            player.angle = 0; player.targetAngle = 0;
+            sansFaceState = 'NORMAL';
+            menuSelection = 0; 
+        }
+
+        function handleMenuSelect() {
+            if (menuSelection === 0) { // FIGHT
+                actionType = 'FIGHT';
+                actionTimer = 45; 
+                gameState = "PLAYER_ACT";
+                sansHp -= 150; 
+                shakeScreen(10);
+                damageText = { val: "9999", x: 320, y: 100, life: 60, color: "red" }; 
+                if (sansHp <= 0) setTimeout(() => { gameState = "WIN"; }, 1000);
+            } else if (menuSelection === 2) { // ITEM
+                // 進入物品選擇介面
+                if (inventory.length > 0) {
+                    gameState = "PLAYER_ITEM_SELECT";
+                    itemSelection = 0;
+                } else {
+                    // 沒物品的提示 (不消耗回合)
+                    actionType = 'TEXT_ONLY'; // 特殊狀態：只顯示文字但不結束回合? 這裡簡化為消耗回合
+                    actionMessage = "* You carry nothing.";
+                    actionTimer = 60;
+                    gameState = "PLAYER_ACT";
+                }
+            } else { // ACT, MERCY
+                actionType = 'TEXT';
+                actionTimer = 90;
+                if(menuSelection === 1) actionMessage = "* You checked Sans. ATK 1 DEF 1.";
+                else actionMessage = "* You spared Sans. Nothing happened.";
+                gameState = "PLAYER_ACT";
+            }
+        }
+
+        function handleItemConfirm() {
+            if (inventory.length > 0) {
+                // 消耗物品
+                const usedItem = inventory[itemSelection];
+                inventory.splice(itemSelection, 1);
+                
+                // 補血
+                player.hp = player.maxHp;
+                player.kr = 0;
+                updateHP();
+
+                // 顯示文字並消耗回合
+                actionType = 'TEXT';
+                actionMessage = `* You ate the ${usedItem}.\n* Your HP was maxed out.`;
+                actionTimer = 90;
+                gameState = "PLAYER_ACT";
+            }
+        }
+
+        function updateHP() {
+            const yellowPct = (player.hp / player.maxHp) * 100;
+            const krPct = (player.kr / player.maxHp) * 100;
+            hpYellow.style.width = Math.max(0, yellowPct) + "%";
+            hpKr.style.left = Math.max(0, yellowPct) + "%"; 
+            hpKr.style.width = Math.max(0, krPct) + "%";
+            hpText.innerText = Math.floor(player.hp) + " / " + player.maxHp;
+        }
+
+        function changeGravity() {
+            const rand = Math.random();
+            if (rand < 0.3) { 
+                gravityDir = 'none';
+                player.mode = 'RED';
+                player.color = '#ff0000';
+                player.targetAngle = 0;
+                sansFaceState = 'NORMAL';
+                sansHandPos = 'pocket';
+                shakeScreen(4);
+            } else { 
+                const dirs = ['down', 'up', 'left', 'right'];
+                const available = (player.mode === 'BLUE') ? dirs.filter(d => d !== gravityDir) : dirs;
+                gravityDir = available[Math.floor(Math.random() * available.length)];
+                player.mode = 'BLUE';
+                player.color = '#0033ff';
+                shakeScreen(8);
+                sansFaceState = 'DARK';
+                faceTimer = 40; 
+                
+                if (gravityDir === 'up') player.targetAngle = Math.PI;
+                if (gravityDir === 'right') player.targetAngle = -Math.PI / 2; 
+                if (gravityDir === 'down') player.targetAngle = 0;      
+                if (gravityDir === 'left') player.targetAngle = Math.PI / 2; 
+
+                if(gravityDir === 'down') sansHandPos = 'down';
+                if(gravityDir === 'up') sansHandPos = 'up';
+                if(gravityDir === 'left') sansHandPos = 'right'; 
+                if(gravityDir === 'right') sansHandPos = 'left';
+                setTimeout(() => sansHandPos = 'pocket', 400);
+                
+                player.vx = 0; player.vy = 0; 
+                if(gravityDir === 'down') player.vy = 5;
+                if(gravityDir === 'up') player.vy = -5;
+                if(gravityDir === 'left') player.vx = -5;
+                if(gravityDir === 'right') player.vx = 5;
+                player.isGrounded = false;
+            }
+        }
+
+        function spawnAttacks() {
+            if (frame % 350 === 0 && frame > 50) changeGravity();
+            
+            if (player.mode === 'RED') {
+                if (frame % 70 === 0) spawnGapWall();
+            } else {
+                if (frame % 50 === 0) spawnBoneWave();
+            }
+
+            if (frame % 300 === 150) spawnBlaster();
+            
+            if (faceTimer > 0) faceTimer--;
+            else {
+                let isBlasting = blasters.some(b => b.state === 'fire' || (b.state === 'aim' && b.timer > 40));
+                sansFaceState = isBlasting ? 'FLASHING' : ((player.mode === 'BLUE') ? 'DARK' : 'NORMAL');
+            }
+            
+            if (player.kr > 0 && frame % 4 === 0) {
+                player.kr -= 1;
+                if (player.kr < 0) player.kr = 0;
+                updateHP();
+            }
+        }
+
+        function spawnGapWall() {
+            const gapSize = 55;
+            const speed = 4;
+            const minGapY = B_TOP + 10;
+            const maxGapY = B_BOTTOM - 10 - gapSize;
+            const gapY = Math.random() * (maxGapY - minGapY) + minGapY;
+            const fromLeft = Math.random() > 0.5;
+            const startX = fromLeft ? B_LEFT - 20 : B_RIGHT + 20;
+            const vx = fromLeft ? speed : -speed;
+
+            const topHeight = gapY - B_TOP;
+            if (topHeight > 0) bones.push({ x: startX, y: B_TOP, w: 20, h: topHeight, vx: vx, vy: 0 });
+
+            const bottomY = gapY + gapSize;
+            const bottomHeight = B_BOTTOM - bottomY;
+            if (bottomHeight > 0) bones.push({ x: startX, y: bottomY, w: 20, h: bottomHeight, vx: vx, vy: 0 });
+        }
+
+        function spawnBoneWave() {
+            let h = 25 + Math.random() * 50; 
+            let boneDir = (player.mode === 'RED') ? 'down' : gravityDir;
+            
+            if (boneDir === 'down') bones.push({ x: B_RIGHT, y: B_BOTTOM - h, w: 10, h: h, vx: -3.5, vy: 0 });
+            else if (boneDir === 'up') bones.push({ x: B_LEFT, y: B_TOP, w: 10, h: h, vx: 3.5, vy: 0 });
+            else if (boneDir === 'left') bones.push({ x: B_LEFT, y: B_BOTTOM, w: h, h: 10, vx: 0, vy: -3.5 });
+            else bones.push({ x: B_RIGHT - h, y: B_TOP, w: h, h: 10, vx: 0, vy: 3.5 });
+        }
+
+        function spawnBlaster() {
+            let bx = player.x + (Math.random() * 100 - 50);
+            let by = player.y + (Math.random() * 100 - 50);
+            blasters.push({ x: bx, y: 100, angle: Math.PI / 2, timer: 0, state: 'aim' });
+            sansFaceState = 'FLASHING';
+            faceTimer = 90; 
+        }
+
+        function updatePhysics() {
+            if (player.mode === 'RED') {
+                player.vx = 0; player.vy = 0;
+                if (keys.ArrowLeft) player.vx = -RED_SOUL_SPEED;
+                if (keys.ArrowRight) player.vx = RED_SOUL_SPEED;
+                if (keys.ArrowUp) player.vy = -RED_SOUL_SPEED;
+                if (keys.ArrowDown) player.vy = RED_SOUL_SPEED;
+                player.x += player.vx; player.y += player.vy;
+                
+                if (player.x < B_LEFT) player.x = B_LEFT;
+                if (player.x + player.size > B_RIGHT) player.x = B_RIGHT - player.size;
+                if (player.y < B_TOP) player.y = B_TOP;
+                if (player.y + player.size > B_BOTTOM) player.y = B_BOTTOM - player.size;
+                player.angle = lerpAngle(player.angle, 0, 0.2);
+                return; 
+            }
+
+            let moveAxis = (gravityDir === 'left' || gravityDir === 'right') ? 'y' : 'x';
+            if (moveAxis === 'x') {
+                if (keys.ArrowLeft) player.vx -= MOVE_ACCEL;
+                if (keys.ArrowRight) player.vx += MOVE_ACCEL;
+                player.vx *= FRICTION; 
+            } else {
+                if (keys.ArrowUp) player.vy -= MOVE_ACCEL;
+                if (keys.ArrowDown) player.vy += MOVE_ACCEL;
+                player.vy *= FRICTION;
+            }
+
+            if (gravityDir === 'down') {
+                player.vy += GRAVITY_VAL; 
+                if (keys.ArrowUp && player.isGrounded) { player.vy = -JUMP_FORCE; player.isGrounded = false; }
+                else if (player.vy < -2 && !keys.ArrowUp) player.vy *= JUMP_DAMPING; 
+            } else if (gravityDir === 'up') {
+                player.vy -= GRAVITY_VAL; 
+                if (keys.ArrowDown && player.isGrounded) { player.vy = JUMP_FORCE; player.isGrounded = false; }
+                else if (player.vy > 2 && !keys.ArrowDown) player.vy *= JUMP_DAMPING;
+            } else if (gravityDir === 'left') {
+                player.vx -= GRAVITY_VAL; 
+                if (keys.ArrowRight && player.isGrounded) { player.vx = JUMP_FORCE; player.isGrounded = false; }
+                else if (player.vx > 2 && !keys.ArrowRight) player.vx *= JUMP_DAMPING;
+            } else if (gravityDir === 'right') {
+                player.vx += GRAVITY_VAL; 
+                if (keys.ArrowLeft && player.isGrounded) { player.vx = -JUMP_FORCE; player.isGrounded = false; }
+                else if (player.vx < -2 && !keys.ArrowLeft) player.vx *= JUMP_DAMPING;
+            }
+
+            player.x += player.vx; player.y += player.vy;
+            player.isGrounded = false;
+
+            if (player.x < B_LEFT) { player.x = B_LEFT; if(gravityDir === 'left') { player.isGrounded = true; player.vx = 0; } else if (moveAxis === 'x') player.vx = 0; }
+            if (player.x + player.size > B_RIGHT) { player.x = B_RIGHT - player.size; if(gravityDir === 'right') { player.isGrounded = true; player.vx = 0; } else if (moveAxis === 'x') player.vx = 0; }
+            if (player.y < B_TOP) { player.y = B_TOP; if(gravityDir === 'up') { player.isGrounded = true; player.vy = 0; } else if (moveAxis === 'y') player.vy = 0; }
+            if (player.y + player.size > B_BOTTOM) { player.y = B_BOTTOM - player.size; if(gravityDir === 'down') { player.isGrounded = true; player.vy = 0; } else if (moveAxis === 'y') player.vy = 0; }
+
+            player.angle = lerpAngle(player.angle, player.targetAngle, 0.15);
+
+            if (frame % 3 === 0) {
+                const px = player.x + player.size/2 + (Math.random()*10 - 5);
+                const py = player.y + player.size/2 + (Math.random()*10 - 5);
+                particles.push(new Particle(px, py, player.angle));
+            }
+        }
+
+        function checkCollisions() {
+            const pRect = { l: player.x + 4, r: player.x + player.size - 4, t: player.y + 4, b: player.y + player.size - 4 };
+            let isHit = false;
+
+            for (let b of bones) {
+                if (pRect.l < b.x + b.w && pRect.r > b.x && pRect.t < b.y + b.h && pRect.b > b.y) {
+                    isHit = true; break;
+                }
+            }
+            if (!isHit) {
+                for (let b of blasters) {
+                    if (b.state === 'fire') {
+                        if (pRect.r > b.x - 20 && pRect.l < b.x + 20) {
+                            isHit = true; break;
+                        }
+                    }
+                }
+            }
+            if (isHit) hitPlayer();
+        }
+
+        function hitPlayer() {
+            if (frame % 2 !== 0) return; 
+            player.hp -= 1; 
+            player.kr += 1;
+            if (player.hp + player.kr > player.maxHp) player.kr = player.maxHp - player.hp;
+            updateHP();
+            shakeScreen(2); 
+            if (player.hp <= 0) gameState = "GAMEOVER";
+        }
+
+        let shake = 0;
+        function shakeScreen(amount) { shake = amount; }
+
+        function draw() {
+            let sx = (Math.random() * shake) - (shake / 2);
+            let sy = (Math.random() * shake) - (shake / 2);
+            if (shake > 0) shake *= 0.9;
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.save();
+            ctx.translate(sx, sy);
+
+            drawSans();
+            drawUI(); 
+
+            ctx.strokeStyle = "white";
+            ctx.lineWidth = 4;
+            ctx.strokeRect(BOX.x, BOX.y, BOX.w, BOX.h);
+
+            if (gameState === "PLAYING") {
+                ctx.fillStyle = "white";
+                for (let b of bones) {
+                    ctx.fillRect(b.x, b.y, b.w, b.h);
+                    ctx.strokeStyle = "#87CEEB"; ctx.lineWidth = 1; ctx.strokeRect(b.x, b.y, b.w, b.h);
+                }
+                for (let b of blasters) drawBlaster(b);
+            }
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                p.update();
+                p.draw(ctx);
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+
+            if (gameState === "PLAYING" || gameState === "GAMEOVER") {
+                let alpha = 1.0;
+                ctx.save();
+                ctx.translate(player.x + player.size/2, player.y + player.size/2);
+                ctx.rotate(player.angle);
+                drawVisualHeart(ctx, player.visualSize, `rgba(${player.mode === 'BLUE' ? '0, 50, 255' : '255, 0, 0'}, ${alpha})`);
+                ctx.restore();
+            }
+
+            // 繪製攻擊動畫 (FIGHT)
+            if (gameState === "PLAYER_ACT" && actionType === 'FIGHT') {
+                drawSlashAnimation();
+            }
+
+            // 繪製文字 (ACT/ITEM 結果 / 空物品)
+            if (gameState === "PLAYER_ACT" && (actionType === 'TEXT' || actionType === 'TEXT_ONLY')) {
+                ctx.fillStyle = "white";
+                ctx.font = "24px VT323";
+                const lines = actionMessage.split('\n');
+                lines.forEach((line, i) => {
+                    ctx.fillText(line, BOX.x + 20, BOX.y + 40 + (i*30));
+                });
+            } else if (gameState === "PLAYER_TURN") {
+                ctx.fillStyle = "white";
+                ctx.font = "24px VT323";
+                ctx.fillText("* Sans looks tired.", BOX.x + 20, BOX.y + 40);
+            } 
+            // 繪製物品選擇選單
+            else if (gameState === "PLAYER_ITEM_SELECT") {
+                ctx.fillStyle = "white";
+                ctx.font = "24px VT323";
+                // 標題 (可選)
+                // ctx.fillText("ITEM", BOX.x + 20, BOX.y + 30);
+                
+                // 列表
+                for(let i=0; i < inventory.length; i++) {
+                    const itemY = BOX.y + 40 + i * 25;
+                    ctx.fillText("* " + inventory[i], BOX.x + 40, itemY);
+                    
+                    // 游標愛心
+                    if (i === itemSelection) {
+                         ctx.save();
+                         ctx.translate(BOX.x + 25, itemY - 7);
+                         drawVisualHeart(ctx, 8, "#ff0000");
+                         ctx.restore();
+                    }
+                }
+                
+                // 提示按 X 返回
+                ctx.font = "16px VT323";
+                ctx.fillStyle = "gray";
+                ctx.fillText("[X] Back", BOX.x + BOX.w - 60, BOX.y + BOX.h - 10);
+            }
+
+            // 傷害數字
+            if (damageText) {
+                ctx.fillStyle = damageText.color;
+                ctx.font = "italic bold 40px 'Press Start 2P'";
+                ctx.fillText(damageText.val, damageText.x - 50, damageText.y);
+                damageText.y -= 1;
+                damageText.life--;
+                if (damageText.life <= 0) damageText = null;
+            }
+
+            if (gameState === "MENU") {
+                ctx.fillStyle = "white"; ctx.textAlign = "center";
+                ctx.font = "40px VT323"; ctx.fillText("SANS FIGHT: TURN BASED", 320, 150);
+                if (Math.floor(Date.now() / 500) % 2 === 0) {
+                    ctx.fillStyle = "yellow"; ctx.fillText("- PRESS Z TO START -", 320, 280);
+                }
+            } else if (gameState === "GAMEOVER") {
+                ctx.fillStyle = "red"; ctx.textAlign = "center";
+                ctx.font = "60px VT323"; ctx.fillText("GAME OVER", 320, 200);
+                ctx.fillStyle = "white"; ctx.font = "30px VT323"; ctx.fillText("Press Z to Restart", 320, 320);
+            } else if (gameState === "WIN") {
+                ctx.fillStyle = "yellow"; ctx.textAlign = "center";
+                ctx.font = "60px VT323"; ctx.fillText("YOU WON!", 320, 200);
+                ctx.fillStyle = "white"; ctx.font = "30px VT323"; ctx.fillText("Press Z to Restart", 320, 260);
+            }
+
+            ctx.restore();
+        }
+
+        function drawSans() {
+            const cx = 320;
+            const cy = 130 + (Math.sin(frame * 0.05) * 2);
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.scale(1.2, 1.2);
+
+            ctx.fillStyle = "black";
+            ctx.fillRect(-22, 50, 20, 20); 
+            ctx.fillRect(2, 50, 20, 20);  
+            ctx.fillRect(-10, 45, 20, 10);
+            ctx.fillStyle = "white";
+            ctx.fillRect(-22, 50, 4, 20); 
+            ctx.fillRect(18, 50, 4, 20);  
+
+            ctx.fillStyle = "pink";
+            ctx.beginPath(); ctx.ellipse(-12, 72, 12, 6, 0, 0, Math.PI*2); ctx.fill();
+            ctx.beginPath(); ctx.ellipse(12, 72, 12, 6, 0, 0, Math.PI*2); ctx.fill();
+
+            ctx.fillStyle = "#4682B4"; 
+            ctx.beginPath(); ctx.roundRect(-30, 25, 60, 35, 10); ctx.fill();
+            ctx.beginPath(); ctx.ellipse(-32, 35, 10, 18, 0.2, 0, Math.PI*2); ctx.fill(); 
+            ctx.beginPath(); ctx.ellipse(32, 35, 10, 18, -0.2, 0, Math.PI*2); ctx.fill(); 
+
+            ctx.fillStyle = "white";
+            ctx.fillRect(-12, 25, 24, 35); 
+
+            ctx.fillStyle = "#B0C4DE"; 
+            ctx.beginPath(); ctx.arc(0, 25, 28, Math.PI, 0); ctx.fill();
+            ctx.fillStyle = "white"; 
+            ctx.beginPath(); ctx.arc(0, 20, 15, 0, Math.PI*2); ctx.fill();
+
+            if (sansHeadImg.complete && sansHeadImg.naturalWidth !== 0) {
+                ctx.drawImage(sansHeadImg, -32, -40, 64, 64);
+            } else {
+                ctx.fillStyle = "white";
+                ctx.beginPath(); ctx.ellipse(0, -10, 25, 20, 0, 0, Math.PI*2); ctx.fill();
+            }
+
+            if (gameState === "PLAYING" || gameState === "PLAYER_TURN" || gameState === "PLAYER_ACT" || gameState === "PLAYER_ITEM_SELECT") {
+                if (sansFaceState === 'DARK' || sansFaceState === 'FLASHING') {
+                    ctx.fillStyle = "black";
+                    ctx.beginPath(); ctx.arc(-9, -9, 4, 0, Math.PI*2); ctx.fill(); 
+                    ctx.beginPath(); ctx.arc(9, -9, 4, 0, Math.PI*2); ctx.fill();  
+                }
+
+                if (sansFaceState === 'FLASHING') {
+                    const color = (frame % 6 < 3) ? "#00ffff" : "#ffff00";
+                    ctx.fillStyle = color;
+                    ctx.shadowColor = color;
+                    ctx.shadowBlur = 10;
+                    ctx.beginPath(); ctx.arc(9, -9, 5, 0, Math.PI*2); ctx.fill();
+                    ctx.shadowBlur = 0; 
+                }
+            }
+
+            if(sansHandPos === 'pocket') {
+                ctx.fillStyle = "#36648B"; 
+                ctx.beginPath(); ctx.arc(-22, 50, 6, 0, Math.PI*2); ctx.fill();
+                ctx.beginPath(); ctx.arc(22, 50, 6, 0, Math.PI*2); ctx.fill();
+            } else {
+                 ctx.fillStyle = "white"; 
+                 let hx = (sansHandPos==='left'||sansHandPos==='right') ? (sansHandPos==='left'?-45:45) : -35;
+                 let hy = (sansHandPos==='down') ? 55 : 25;
+                 ctx.beginPath(); ctx.arc(hx, hy, 10, 0, Math.PI*2); ctx.fill();
+            }
+            ctx.restore();
+        }
+
+        function drawBlaster(b) {
+            ctx.save();
+            ctx.translate(b.x, b.y);
+            let s = Math.min(1, b.timer/15);
+            ctx.scale(s, s);
+            
+            ctx.fillStyle = "white";
+            ctx.beginPath();
+            ctx.moveTo(-15, -20); ctx.lineTo(15, -20); ctx.lineTo(10, 10); ctx.lineTo(0, 25); ctx.lineTo(-10, 10);
+            ctx.fill();
+            ctx.fillStyle = "black";
+            ctx.beginPath(); ctx.moveTo(-8, -10); ctx.lineTo(-2, -5); ctx.lineTo(-10, 0); ctx.fill();
+            ctx.beginPath(); ctx.moveTo(8, -10); ctx.lineTo(2, -5); ctx.lineTo(10, 0); ctx.fill();
+
+            if (b.state === 'fire') {
+                ctx.fillStyle = "white"; ctx.fillRect(-15, 25, 30, 350);
+                ctx.strokeStyle = "#00ffff"; ctx.lineWidth = 3; ctx.strokeRect(-15, 25, 30, 350);
+            } else if (b.state === 'aim') {
+                ctx.strokeStyle = "rgba(255,0,0,0.5)"; ctx.beginPath(); ctx.moveTo(0, 25); ctx.lineTo(0, 350); ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        function drawUI() {
+            const labels = ["FIGHT", "ACT", "ITEM", "MERCY"];
+            const colors = ["#ffaa00", "#00aaff", "#00cc00", "#dddd00"]; 
+
+            for(let i=0; i<4; i++) {
+                let bx = BTN_START_X + i * (BTN_W + BTN_SPACING);
+                
+                // 判斷是否高亮：在玩家回合選按鈕，或者在物品選擇模式時 ITEM 按鈕要保持亮著
+                let isSelected = (i === menuSelection && gameState === "PLAYER_TURN") || (i === 2 && gameState === "PLAYER_ITEM_SELECT");
+                let color = isSelected ? "yellow" : "#ff8800";
+
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2;
+                ctx.strokeRect(bx, BUTTONS_Y, BTN_W, BTN_H);
+                
+                ctx.fillStyle = color;
+                ctx.font = "24px VT323";
+                ctx.textAlign = "left";
+                ctx.fillText(labels[i], bx + 35, BUTTONS_Y + 28); 
+
+                // 只有在選擇按鈕階段才畫愛心
+                if (i === menuSelection && gameState === "PLAYER_TURN") {
+                    ctx.save();
+                    ctx.translate(bx + 18, BUTTONS_Y + 22);
+                    drawVisualHeart(ctx, 10, "#ff0000");
+                    ctx.restore();
+                }
+            }
+        }
+
+        function drawSlashAnimation() {
+            const maxFrames = 45;
+            const progress = (maxFrames - actionTimer) / maxFrames; 
+            
+            ctx.save();
+            ctx.translate(320, 150); 
+            
+            if (progress < 0.6) {
+                ctx.strokeStyle = "red";
+                ctx.lineWidth = 10;
+                ctx.beginPath();
+                const len = 100;
+                ctx.moveTo(-len + progress*400, -len + progress*400); 
+                ctx.lineTo(-len + progress*400 + 80, -len + progress*400 + 80);
+                ctx.stroke();
+            }
+
+            if (progress > 0.1 && progress < 0.3) {
+                ctx.fillStyle = "rgba(255, 255, 255, 0.5)";
+                ctx.globalCompositeOperation = "source-atop"; 
+                ctx.fillRect(-50, -50, 100, 100);
+            }
+
+            ctx.restore();
+        }
+
+        function loop() {
+            if (zPressed) zPressed = false; 
+            if (xPressed) xPressed = false;
+
+            if (gameState === "PLAYING") {
+                frame++;
+                turnTimer--;
+                
+                spawnAttacks();
+                
+                for (let i = bones.length - 1; i >= 0; i--) {
+                    bones[i].x += bones[i].vx; bones[i].y += bones[i].vy;
+                    if (bones[i].x < -100 || bones[i].x > 800 || bones[i].y < -100 || bones[i].y > 600) bones.splice(i, 1);
+                }
+                for (let i = blasters.length - 1; i >= 0; i--) {
+                    blasters[i].timer++;
+                    if (blasters[i].timer > 60 && blasters[i].timer < 80) { blasters[i].state = 'fire'; shakeScreen(2); }
+                    else if (blasters[i].timer >= 80) blasters.splice(i, 1);
+                }
+
+                updatePhysics();
+                checkCollisions();
+
+                if (turnTimer <= 0) {
+                    startPlayerTurn();
+                }
+
+            } else if (gameState === "PLAYER_TURN") {
+                if (keys.ArrowRight && !keys.ArrowRightPrev) menuSelection = (menuSelection + 1) % 4;
+                if (keys.ArrowLeft && !keys.ArrowLeftPrev) menuSelection = (menuSelection + 3) % 4;
+                
+                keys.ArrowRightPrev = keys.ArrowRight;
+                keys.ArrowLeftPrev = keys.ArrowLeft;
+
+            } else if (gameState === "PLAYER_ITEM_SELECT") {
+                // 物品選單操作
+                if (keys.ArrowDown && !keys.ArrowDownPrev) {
+                    itemSelection = (itemSelection + 1) % inventory.length;
+                }
+                if (keys.ArrowUp && !keys.ArrowUpPrev) {
+                    itemSelection = (itemSelection - 1 + inventory.length) % inventory.length;
+                }
+
+                keys.ArrowDownPrev = keys.ArrowDown;
+                keys.ArrowUpPrev = keys.ArrowUp;
+
+            } else if (gameState === "PLAYER_ACT") {
+                actionTimer--;
+                if (actionTimer <= 0) {
+                    if (gameState !== "WIN") {
+                        if (actionType === 'TEXT_ONLY') {
+                             gameState = "PLAYER_TURN"; // 如果只是看空物品，不消耗回合
+                        } else {
+                             startSansTurn();
+                        }
+                    }
+                }
+            }
+
+            draw();
+            requestAnimationFrame(loop);
+        }
+
+        requestAnimationFrame(loop);
+
+    </script>
+</body>
+</html>
